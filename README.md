@@ -6,7 +6,7 @@
 [![CVPR 2024](https://img.shields.io/badge/CVPR-2024-6295C5)](https://openaccess.thecvf.com/content/CVPR2024/html/Cai_Structure-Aware_Sparse-View_X-ray_3D_Reconstruction_CVPR_2024_paper.html)
 [![arXiv](https://img.shields.io/badge/arXiv-2311.10959-b31b1b)](https://arxiv.org/abs/2311.10959)
 [![Video](https://img.shields.io/badge/YouTube-Video-ff0000?logo=youtube)](https://www.youtube.com/watch?v=oVVUaBY61eo)
-[![知乎](https://img.shields.io/badge/知乎-中文解读-0084ff)](https://zhuanlan.zhihu.com/p/702702109)
+[![知乎](https://img.shields.io/badge/知乎-中文解读-0084ff?logo=zhihu&logoColor=white)](https://zhuanlan.zhihu.com/p/702702109)
 [![Project Page](https://img.shields.io/badge/Project-page-2EA44F)](https://caiyuanhao1998.github.io/project/SAX-NeRF/)
 [![HF Demo](https://img.shields.io/badge/HF-Demo-yellow?logo=huggingface)](https://huggingface.co/spaces/CaiYuanhao/SAX-NeRF)
 [![HF Dataset](https://img.shields.io/badge/HF-Dataset-yellow?logo=huggingface)](https://huggingface.co/datasets/CaiYuanhao/SAX-NeRF)
