@@ -5,8 +5,6 @@ import torch.nn as nn
 from torch.autograd import Function
 from torch.cuda.amp import custom_bwd, custom_fwd 
 
-from .backend import _backend
-
 class _hash_encode(Function):
     @staticmethod
     @custom_fwd(cast_inputs=torch.half)
@@ -33,6 +31,8 @@ class _hash_encode(Function):
             dy_dx = torch.zeros(B, L * D * C, device=inputs.device, dtype=inputs.dtype)
         else:
             dy_dx = torch.zeros(1, device=inputs.device, dtype=inputs.dtype)
+
+        from .backend import _backend
 
         _backend.hash_encode_forward(inputs, embeddings, offsets, outputs, B, D, C, L, H, calc_grad_inputs, dy_dx)
 
@@ -62,6 +62,8 @@ class _hash_encode(Function):
             grad_inputs = torch.zeros_like(inputs)
         else:
             grad_inputs = torch.zeros(1, device=inputs.device, dtype=inputs.dtype)
+
+        from .backend import _backend
 
         _backend.hash_encode_backward(grad, inputs, embeddings, offsets, grad_embeddings, B, D, C, L, H, calc_grad_inputs, dy_dx, grad_inputs)
 
@@ -129,7 +131,19 @@ class HashEncoder(nn.Module):
         prefix_shape = list(inputs.shape[:-1])
         inputs = inputs.view(-1, self.input_dim)
 
-        outputs = hash_encode(inputs, self.embeddings, self.offsets, self.base_resolution, inputs.requires_grad)
+        if inputs.device.type == "cpu":
+            if self.input_dim != 3:
+                raise ValueError("CPU hash-grid inference requires three-dimensional inputs")
+            if torch.is_grad_enabled():
+                raise RuntimeError("Run CPU hash-grid inference inside torch.no_grad()")
+            from .cpu import encode
+
+            features = encode(inputs.float().contiguous().numpy(),
+                              self.embeddings.detach().float().contiguous().numpy(),
+                              self.offsets.numpy(), self.base_resolution)
+            outputs = torch.from_numpy(features).to(dtype=inputs.dtype)
+        else:
+            outputs = hash_encode(inputs, self.embeddings, self.offsets, self.base_resolution, inputs.requires_grad)
         outputs = outputs.view(prefix_shape + [self.output_dim])
 
         #print('outputs', outputs.shape, outputs.dtype, outputs.min().item(), outputs.max().item())

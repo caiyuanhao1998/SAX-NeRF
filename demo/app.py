@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -90,6 +90,7 @@ class Worker:
                    TORCH_EXTENSIONS_DIR=str(self.args.cache_dir / "torch-extensions"),
                    PYTHONPYCACHEPREFIX=str(self.args.cache_dir / "python-cache"),
                    TMPDIR=str(self.args.cache_dir / "tmp"))
+        env.setdefault("NUMBA_NUM_THREADS", "2")
         env.pop("PYTHONPATH", None)
         # Launching the UI from a separate environment must still find the
         # model environment's Ninja and other extension build tools.
@@ -171,7 +172,6 @@ def create_app(args, *, worker_override=None, usage=None, hosted=False):
 
     app = FastAPI(title="SAX-NeRF local demo", lifespan=lifespan)
     app.state.worker = worker
-    app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
     def operation(name, scene, **params):
         try:
@@ -185,8 +185,12 @@ def create_app(args, *, worker_override=None, usage=None, hosted=False):
         return "/files/" + path
 
     @app.get("/", include_in_schema=False)
+    @app.get("/static/index.html", include_in_schema=False)
     def index():
-        return FileResponse(ROOT / "static/index.html")
+        # The Hub iframe and standalone viewer share one revalidated document.
+        return FileResponse(ROOT / "static/index.html", headers={"Cache-Control": "no-cache"})
+
+    app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
     @app.get("/health")
     def health():
@@ -196,7 +200,8 @@ def create_app(args, *, worker_override=None, usage=None, hosted=False):
     @app.get("/api/scenes")
     def scenes():
         return dict(scenes=[dict(**item, thumbnail=f"/api/thumbnail/{item['id']}") for item in CATALOG],
-                    default_scene=args.scene, hosted=hosted)
+                    default_scene=args.scene, hosted=hosted, show_usage=usage is not None,
+                    device_type=(worker.info or {}).get("device_type"))
 
     @app.get("/api/usage")
     def usage_summary():
@@ -224,16 +229,22 @@ def create_app(args, *, worker_override=None, usage=None, hosted=False):
         result = operation("slice", scene, axis=axis, index=index)
         return dict(**result, image_url=file_url(result["image"]))
 
-    @app.post("/api/render")
-    def render(payload: RenderRequest, request: Request):
+    def render_projection(payload: RenderRequest, progress=None):
         params = dict(azimuth=payload.azimuth, elevation=payload.elevation,
                       resolution=payload.resolution, exposure=payload.exposure, invert=payload.invert)
-        if hosted:
-            params["http_request"] = request
+        if progress is not None:
+            params["progress"] = progress
         result = operation("render", payload.scene, **params)
         if usage is not None and payload.count_use:
             usage.record()
         return dict(**result, image_url=file_url(result["image"]), download_url=file_url(result["download"]))
+
+    @app.post("/api/render")
+    def render(payload: RenderRequest):
+        return render_projection(payload)
+
+    if hosted:
+        app.state.render_projection = render_projection
 
     @app.get("/api/download/mesh/{scene}")
     def download_mesh(scene: str):
@@ -261,7 +272,8 @@ def parse_args():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7864)
     parser.add_argument("--scene", choices=list(SCENES), default="head")
-    parser.add_argument("--gpu-id", "--gpu_id", default=str(config.get("gpu_id", "0")))
+    parser.add_argument("--gpu-id", "--gpu_id",
+                        default=os.environ.get("CUDA_VISIBLE_DEVICES", str(config.get("gpu_id", "0"))))
     parser.add_argument("--model-python", type=Path,
                         default=os.environ.get("SAX_NERF_PYTHON", config.get("model_python", sys.executable)))
     parser.add_argument("--cache-dir", type=Path,

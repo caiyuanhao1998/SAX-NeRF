@@ -112,8 +112,8 @@ start_2 = time.time()
 
 # 图像文件夹路径和输出 GIF 文件名
 img_folder = series_save_dir
-fps = 100
-duration = 1000 / fps
+fps = 20
+duration = 1000 // fps
 gif_filename = os.path.join(series_save_dir, f'rotate_{category}_fps_{fps}.gif')
 
 # 打开第一张图像
@@ -128,6 +128,6 @@ for filename in tqdm(img_files[1:]):
     gif_frames.append(img)
 
 # 保存 GIF 动画
-gif_frames[0].save(gif_filename, save_all=True, append_images=gif_frames[1:], duration=200, loop=0)
+gif_frames[0].save(gif_filename, save_all=True, append_images=gif_frames[1:], duration=duration, loop=0)
 
 print(f"saving gif used time: {time.time()-start_2} s")

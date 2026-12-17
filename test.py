@@ -49,11 +49,13 @@ def eval_step(eval_dset, model, model_fine, cfg):
     N, H, W = projs.shape
     projs_pred = []
     n_rays = cfg["train"]["n_rays"]
-    netchunk = cfg["render"]["netchunk"]
+    # Evaluate at fixed sample positions without changing the training settings.
+    render_options = dict(cfg["render"], perturb=False, raw_noise_std=0.0)
+    netchunk = render_options["netchunk"]
     print("Start rendering projection")
     proj_start_time = time.time()
     for i in tqdm(range(0, rays.shape[0], n_rays)):     # 每一簇射线是 n_rays ，每隔这么多射线渲染一次
-        projs_pred.append(render(rays[i:i+n_rays], model, model_fine, **cfg["render"])["acc"])
+        projs_pred.append(render(rays[i:i+n_rays], model, model_fine, **render_options)["acc"])
     proj_end_time = time.time()
     print(f"Time of rendering projection: {proj_end_time - proj_start_time} s")
     # stx()

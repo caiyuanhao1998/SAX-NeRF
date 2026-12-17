@@ -2,8 +2,8 @@
 
 [Open the online demo](https://huggingface.co/spaces/CaiYuanhao/SAX-NeRF), or run the same interface locally.
 
-A local viewer with three linked panels in one row: **CT mesh with a movable
-slice plane**, **SAX-NeRF X-ray projection**, and **CT slice**. All 15 pretrained
+The viewer links a **CT mesh with a movable slice plane**, an **X-ray projection**,
+and a **CT slice**. The layout adapts to the window size. All 15 pretrained
 scenes are available. The viewer uses the reconstructed radiodensity field;
 dataset reference CT values are not displayed.
 
@@ -11,8 +11,10 @@ dataset reference CT values are not displayed.
 
 ## Start
 
-First install the SAX-NeRF environment described in the repository README,
-including its CUDA hash encoder. From the repository root:
+Both local entry points use a CUDA GPU for inference when PyTorch detects one.
+With no visible CUDA device, they automatically run on CPU using Numba for the
+hash encoder. To use the original SAX-NeRF environment, run these commands from
+the repository root after following the installation steps in the main README.
 
 ```sh
 conda activate sax_nerf
@@ -20,9 +22,9 @@ pip install -r demo/requirements.txt
 python demo/run.py
 ```
 
-Open **http://127.0.0.1:7864** in a browser with WebGL enabled. A CUDA GPU is
-required for reconstruction and neural X-ray rendering. TIGRE is not required
-by this demo.
+Open **http://127.0.0.1:7864** in a browser with WebGL enabled. The first
+reconstruction can take longer on CPU. TIGRE is optional for the demo.
+For the Gradio interface, see [Run Gradio locally](#run-gradio-locally).
 
 The first visit to a scene reconstructs its native CT from the pretrained
 checkpoint and caches its mesh. Existing `data/<scene>_50.pickle` and
@@ -63,8 +65,10 @@ your own computer. The server binds to `127.0.0.1` by default.
 
 ## Environments and options
 
-The browser UI and model worker may use separate Python environments. This is
-useful when keeping the original PyTorch 1.11 / Python 3.9 environment:
+The browser UI and model worker may use separate Python environments.
+Install the CPU fallback dependency from `demo/requirements.txt` in the model
+environment as well. To keep the original PyTorch 1.11 / Python 3.9 environment,
+start the UI as follows.
 
 ```sh
 # Run with a Python environment containing demo/requirements.txt.
@@ -102,8 +106,48 @@ in `static/vendor/three/LICENSE`.
 
 ## Hugging Face Space
 
-The Space uses `space_app.py` with Gradio and ZeroGPU. It serves the same three-view frontend as the local demo. Native float32 predicted CT arrays are stored losslessly in a [dedicated demo asset dataset](https://huggingface.co/datasets/CaiYuanhao/SAX-NeRF-demo-assets) for CPU slice browsing and mesh extraction; default X-rays are cached outputs of the neural renderer. New camera views call the original Lineformer network and CUDA hash encoder inside a short GPU allocation.
+The [Space](https://huggingface.co/spaces/CaiYuanhao/SAX-NeRF) and the local
+viewer share the HTML, styles, badges and JavaScript in `demo/static/`.
+Gradio shows the selected device and the fraction of rays rendered for each
+new X-ray view. Cached projections skip inference. The standalone viewer shows
+a loading indicator and identifies itself as **Local demo**.
 
-The top-right counters show successful manual X-ray renders and native mesh exports today and in the last 30 days, using America/Los_Angeles dates. Automatic previews, page refreshes and slice browsing do not count. Statistics persist in the private `CaiYuanhao/space-success-stats` dataset; configure its dedicated read/write Secret using `SPACE_STATS_TOKEN` or select an existing Secret name with `SPACE_STATS_TOKEN_NAME`. No usage token is included in source code or browser responses.
+### Run Gradio locally
 
-`requirements-space.txt` pins the hosted environment. `build_encoder.py` builds the original CUDA kernels into a wheel for that PyTorch/Python version. The local demo keeps its original CUDA extension build fallback.
+Use a separate Python 3.12 environment. The following example uses CUDA 12.8
+with the matching PyTorch build and CUDA toolkit. For a CPU-only installation,
+replace `cu128` with `cpu` throughout the PyTorch install command and skip
+the `CUDA_HOME` setting. The mesh previews, scene metadata and default projections
+are downloaded to the ignored `demo/hosted/` directory.
+
+```sh
+conda create -n sax_nerf_space python=3.12.12
+conda activate sax_nerf_space
+python -m pip install torch==2.9.1+cu128 torchvision==0.24.1+cu128 \
+    --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r demo/requirements-space.txt
+export CUDA_HOME=/usr/local/cuda-12.8
+hf download CaiYuanhao/SAX-NeRF --repo-type space \
+    --revision 3bf787fb9dca89201e75bf3d3861ec4a4753d4c4 \
+    --include 'demo/hosted/*' --local-dir .
+GRADIO_SERVER_NAME=127.0.0.1 python demo/space_app.py
+```
+
+Open **http://127.0.0.1:7860**. The app fetches missing native float32 CT volumes
+from the [demo asset dataset](https://huggingface.co/datasets/CaiYuanhao/SAX-NeRF-demo-assets)
+and uses the local checkpoint in `pretrained/` for new camera views, downloading
+the published Lineformer checkpoint if missing.
+
+The startup log and [health endpoint](http://127.0.0.1:7860/health) show the
+selected device. Both entry points respect `CUDA_VISIBLE_DEVICES` by default.
+Pass `--gpu-id 1` to select a specific card. A CUDA-enabled PyTorch build and
+a matching toolkit with `nvcc` are needed to build the original CUDA hash
+encoder on first use. The explicit CUDA wheel versions above also switch an
+existing CPU-only Gradio environment to the CUDA build.
+
+The Space counts successful manual renders and mesh downloads for today and
+the last 30 days in Los Angeles time. Page loads, automatic previews and slice
+browsing do not count. The hosted deployment uses a dedicated
+`SPACE_STATS_TOKEN` secret or the secret named by `SPACE_STATS_TOKEN_NAME`.
+Both local viewers hide the usage counters and skip statistics requests.
+Only the deployed Space records successful uses.

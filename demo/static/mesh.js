@@ -70,9 +70,11 @@ export class CTMeshViewer {
 
   resize() {
     const {width, height} = this.canvas.parentElement.getBoundingClientRect();
+    if (!width || !height) return;
     this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / Math.max(height, 1);
-    this.camera.updateProjectionMatrix();
+    this.camera.aspect = width / height;
+    if (this.ready) this.fitCamera(true);
+    else this.camera.updateProjectionMatrix();
   }
 
   animate() {
@@ -137,6 +139,10 @@ export class CTMeshViewer {
 
   reset() {
     if (!this.meta) return;
+    this.fitCamera(false);
+  }
+
+  fitCamera(preserveView) {
     const theta = THREE.MathUtils.degToRad(35), phi = THREE.MathUtils.degToRad(15);
     const eye = new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(phi), -Math.cos(phi) * Math.sin(theta));
     const forward = eye.clone().negate();
@@ -150,8 +156,15 @@ export class CTMeshViewer {
       distance = Math.max(distance, corner.dot(eye) + Math.abs(corner.dot(right)) / (tangent * this.camera.aspect * .82),
         corner.dot(eye) + Math.abs(corner.dot(up)) / (tangent * .82));
     }
-    this.camera.position.copy(eye.multiplyScalar(distance));
-    this.controls.target.set(0, 0, 0);
+    if (preserveView) {
+      // Keep the user's rotation and zoom relative to the new viewport.
+      const target = this.controls.target;
+      this.camera.position.sub(target).multiplyScalar(distance / this.fitDistance).add(target);
+    } else {
+      this.camera.position.copy(eye.multiplyScalar(distance));
+      this.controls.target.set(0, 0, 0);
+    }
+    this.fitDistance = distance;
     this.controls.minDistance = distance * .35;
     this.controls.maxDistance = distance * 4;
     this.camera.near = this.size * .001;

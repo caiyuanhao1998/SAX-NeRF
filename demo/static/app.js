@@ -1,37 +1,10 @@
-import {CTMeshViewer} from './mesh.js?v=2';
+import {CTMeshViewer} from './mesh.js?v=3';
 
 const $ = id => document.getElementById(id);
 const state = {scene: null, meta: null, axis: 1, index: 0, epoch: 0, renderSequence: 0, sliceSequence: 0,
-  ready: false, hosted: false, view: {azimuth: 35, elevation: 15}, errors: [], render: null, slice: null};
-
-// Hugging Face forwards a visitor's ZeroGPU quota headers through the same
-// MessageChannel handshake used by Gradio. Keep them in memory for one request.
-const hfOrigin = 'https://huggingface.co';
-let supportsZeroGPUHeaders = false;
-window.addEventListener('message', event => {
-  if (event.origin === hfOrigin && event.source === window.parent && event.data === 'supports-zerogpu-headers') {
-    supportsZeroGPUHeaders = true;
-  }
-});
-if (window.parent !== window) window.parent.postMessage('supports-zerogpu-headers', hfOrigin);
-
-async function zeroGPUHeaders() {
-  if (!supportsZeroGPUHeaders) return {};
-  return new Promise(resolve => {
-    const channel = new MessageChannel();
-    const finish = headers => {clearTimeout(timeout); channel.port1.close(); resolve(headers);};
-    const timeout = setTimeout(() => finish({}), 1500);
-    channel.port1.onmessage = event => {
-      const value = event.data;
-      finish(value && typeof value === 'object' && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value).filter(([key, item]) => typeof key === 'string' && typeof item === 'string')) : {});
-    };
-    window.parent.postMessage('zerogpu-headers', hfOrigin, [channel.port2]);
-  });
-}
+  ready: false, hosted: false, device: null, showUsage: false, view: {azimuth: 35, elevation: 15}, errors: [], render: null, slice: null};
 
 async function refreshUsage() {
-  if (!state.hosted) return;
   try {
     const data = await api('/api/usage');
     $('usage-month').textContent = data.available ? Number(data.last_30_days).toLocaleString('en-US') : '—';
@@ -39,22 +12,13 @@ async function refreshUsage() {
   } catch {} // Statistics must not interrupt reconstruction viewing.
 }
 
-function status(message, busy = false) {
-  $('status').textContent = message;
-  $('status').classList.toggle('busy', busy);
-}
-
 function error(message) {
   $('error').hidden = false;
   $('error').querySelector('span').textContent = message;
   state.errors.push(message);
-  status('Unable to complete this request');
 }
 
 async function api(url, options = {}) {
-  if (state.hosted && url === '/api/render') {
-    options = {...options, headers: {...(options.headers || {}), ...await zeroGPUHeaders()}};
-  }
   const response = await fetch(url, options);
   if (!response.ok) {
     let text = 'Unable to load the selected scene. Check the local terminal and retry.';
@@ -62,6 +26,14 @@ async function api(url, options = {}) {
     throw new Error(text);
   }
   return response.json();
+}
+
+function disableLink(id) {
+  const element = $(id);
+  element.removeAttribute('href');
+  element.removeAttribute('download');
+  element.classList.add('disabled');
+  element.setAttribute('aria-disabled', 'true');
 }
 
 function link(id, href, filename) {
@@ -76,7 +48,7 @@ function cameraChanged(view) {
   state.view = view;
   $('view-angle').textContent = view.azimuth.toFixed(1) + '° / ' + view.elevation.toFixed(1) + '°';
   if (state.ready && state.render && (Math.abs(state.render.azimuth - view.azimuth) > .3 || Math.abs(state.render.elevation - view.elevation) > .3)) {
-    $('render-info').textContent = 'View changed · Render to update the projection';
+    $('render-info').textContent = 'View changed · Render to update';
   }
 }
 
@@ -91,8 +63,9 @@ try {
 let sliceTimer;
 function fitSlice() {
   if (!state.slice) return;
-  const box = $('slice-viewport').getBoundingClientRect();
-  const width = Math.min(box.width, box.height * state.slice.aspect_ratio);
+  // Size in layout pixels so the page zoom is applied only once.
+  const box = $('slice-viewport');
+  const width = Math.min(box.clientWidth, box.clientHeight * state.slice.aspect_ratio);
   $('slice-image').style.width = width + 'px';
   $('slice-image').style.height = width / state.slice.aspect_ratio + 'px';
 }
@@ -104,80 +77,132 @@ function setSlice(index, immediate = false) {
   $('slice-position').value = state.index;
   $('slice-caption').textContent = (state.index + 1) + ' / ' + state.meta.shape[state.axis];
   viewer.updatePlane(state.axis, state.index);
+  // Invalidate an in-flight slice immediately, including during the debounce delay.
+  const sequence = ++state.sliceSequence;
+  disableLink('slice-download');
   clearTimeout(sliceTimer);
-  if (immediate) return updateSlice();
-  sliceTimer = setTimeout(updateSlice, 70);
+  if (immediate) return updateSlice(sequence);
+  sliceTimer = setTimeout(updateSlice, 70, sequence);
 }
 
-async function updateSlice() {
+async function updateSlice(sequence) {
   if (!state.meta) return;
-  const epoch = state.epoch, sequence = ++state.sliceSequence;
-  const scene = state.scene, axis = state.axis, index = state.index;
+  const epoch = state.epoch, scene = state.scene, axis = state.axis, index = state.index;
+  const isCurrent = () => epoch === state.epoch && sequence === state.sliceSequence;
   try {
     const result = await api('/api/slice/' + scene + '?axis=' + axis + '&index=' + index);
-    if (epoch !== state.epoch || sequence !== state.sliceSequence) return;
-    state.slice = result;
-    fitSlice();
+    if (!isCurrent()) return;
     await new Promise((resolve, reject) => {
       const image = new Image();
-      image.onload = () => {
-        if (epoch === state.epoch && sequence === state.sliceSequence) {
-          $('slice-image').src = result.image_url;
-          $('slice-image').hidden = false;
-          $('slice-loading').hidden = true;
-        }
-        resolve();
-      };
+      image.onload = resolve;
       image.onerror = reject;
       image.src = result.image_url;
     });
-    if (epoch === state.epoch) link('slice-download', result.image_url, scene + '-slice-' + axis + '-' + index + '.png');
+    if (!isCurrent()) return;
+    state.slice = result;
+    fitSlice();
+    $('slice-image').src = result.image_url;
+    $('slice-image').hidden = false;
+    $('slice-loading').hidden = true;
+    link('slice-download', result.image_url, scene + '-slice-' + 'XYZ'[axis] + '-' + (index + 1) + '.png');
   } catch (exception) {
-    if (epoch === state.epoch) error(exception.message || 'Unable to load the CT slice');
+    if (isCurrent()) error(exception.message || 'Unable to load the CT slice');
   }
+}
+
+function showProjectionProgress(message, fraction) {
+  const label = $('projection-status'), bar = $('projection-progress');
+  if (label.textContent !== message) label.textContent = message;
+  if (Number.isFinite(fraction)) {
+    const percent = Math.floor(fraction * 100);
+    bar.setAttribute('aria-valuenow', percent);
+    bar.style.setProperty('--progress', percent + '%');
+  } else {
+    bar.removeAttribute('aria-valuenow');
+    bar.style.removeProperty('--progress');
+  }
+}
+
+async function requestProjection(payload, onProgress) {
+  const headers = {'Content-Type': 'application/json'};
+  if (!state.hosted) {
+    return api('/api/render', {method: 'POST', headers, body: JSON.stringify(payload)});
+  }
+  const endpoint = '/gradio_api/call/render_xray';
+  const {event_id: eventId} = await api(endpoint, {method: 'POST', headers, body: JSON.stringify({data: [payload]})});
+  return new Promise((resolve, reject) => {
+    // A Gradio call without a session hash uses its event ID as the session.
+    // The full queue stream includes progress as well as the final image.
+    const events = new EventSource('/gradio_api/queue/data?session_hash=' + encodeURIComponent(eventId));
+    function fail() {
+      events.close();
+      reject(new Error('Unable to render the projection. Please retry.'));
+    }
+    events.onerror = fail;
+    events.onmessage = event => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.success === false || data.msg === 'close_stream') return fail();
+        if (data.msg === 'estimation') onProgress('Waiting for ' + state.device + '…');
+        if (data.msg === 'process_starts') onProgress('Preparing SAX-NeRF X-ray…');
+        if (data.msg === 'progress') {
+          onProgress('Rendering SAX-NeRF X-ray on ' + state.device + '…', data.progress_data[0]?.progress);
+        }
+        if (data.msg === 'process_completed') {
+          const result = data.output?.data?.[0];
+          if (!result?.image_url) return fail();
+          events.close();
+          resolve(result);
+        }
+      } catch { fail(); }
+    };
+  });
 }
 
 async function renderProjection(event) {
   if (!state.ready) return;
   const epoch = state.epoch, sequence = ++state.renderSequence;
+  const current = () => epoch === state.epoch && sequence === state.renderSequence;
   $('render-button').disabled = true;
-  $('render-button').textContent = 'Rendering…';
+  $('render-button').setAttribute('aria-busy', 'true');
   $('projection-loading').hidden = false;
-  $('projection-loading').querySelector('span:last-child').textContent = 'Rendering SAX-NeRF X-ray…';
+  showProjectionProgress(state.hosted ? 'Preparing projection…' : 'Rendering SAX-NeRF X-ray…');
   const view = event?.type === 'change' && state.render?.scene === state.scene
     ? {azimuth: state.render.azimuth, elevation: state.render.elevation} : viewer.getView();
   const payload = {scene: state.scene, ...view, resolution: Number($('resolution').value),
-    exposure: Number($('exposure').value), invert: $('invert').checked, count_use: event?.type === 'click'};
+    exposure: Number($('exposure').value), invert: $('invert').checked, count_use: state.showUsage && event?.type === 'click'};
   try {
-    const result = await api('/api/render', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
-    if (epoch !== state.epoch || sequence !== state.renderSequence) return;
+    const result = await requestProjection(payload, (message, fraction) => {
+      if (current()) showProjectionProgress(message, fraction);
+    });
+    if (!current()) return;
+    showProjectionProgress('Loading projection…', result.cached ? undefined : 1);
     await new Promise((resolve, reject) => {
       const image = new Image();
       image.onload = () => {
-        if (epoch === state.epoch && sequence === state.renderSequence) {
+        if (current()) {
           $('projection-image').src = result.image_url;
           $('projection-image').hidden = false;
-          $('projection-loading').hidden = true;
         }
         resolve();
       };
       image.onerror = reject;
       image.src = result.image_url;
     });
-    if (epoch !== state.epoch || sequence !== state.renderSequence) return;
+    if (!current()) return;
     state.render = result;
     $('render-info').textContent = result.resolution + ' × ' + result.resolution + ' pixels · '
       + (result.compute_ms / 1000).toFixed(2) + ' s' + (result.cached ? ' · cached' : '');
     cameraChanged(viewer.getView());
     link('projection-download', result.download_url, state.scene + '-projection.npy');
-    status('Ready');
     if (payload.count_use) refreshUsage();
   } catch (exception) {
-    if (epoch === state.epoch) error(exception.message || 'Unable to render the projection');
+    if (current()) error(exception.message || 'Unable to render the projection');
   } finally {
-    if (epoch === state.epoch && sequence === state.renderSequence) {
+    if (current()) {
+      $('projection-loading').hidden = true;
       $('render-button').disabled = false;
-      $('render-button').textContent = 'Render X-ray projection';
+      $('render-button').removeAttribute('aria-busy');
     }
   }
 }
@@ -191,32 +216,26 @@ async function loadScene(scene) {
   state.slice = null;
   clearTimeout(sliceTimer);
   $('error').hidden = true;
+  $('scene-select').value = scene;
   for (const tile of document.querySelectorAll('.scene-tile')) {
     const selected = tile.dataset.scene === scene;
     tile.classList.toggle('selected', selected);
     tile.setAttribute('aria-pressed', String(selected));
-    if (selected) tile.scrollIntoView({block: 'nearest', inline: 'nearest'});
   }
-  $('scene-name').textContent = scene[0].toUpperCase() + scene.slice(1);
-  $('scene-info').textContent = 'SAX-NeRF reconstruction';
+  const name = $('scene-select').selectedOptions[0].text;
   $('mesh-info').textContent = 'Preparing reconstructed CT…';
-  status('Loading ' + $('scene-name').textContent + '…', true);
   for (const id of ['mesh-loading', 'projection-loading', 'slice-loading']) $(id).hidden = false;
-  $('mesh-loading').querySelector('span:last-child').textContent = 'Preparing ' + $('scene-name').textContent + ' mesh…';
-  $('projection-loading').querySelector('span:last-child').textContent = 'Preparing projection…';
+  $('mesh-loading').querySelector('span:last-child').textContent = 'Preparing ' + name + ' mesh…';
+  showProjectionProgress('Preparing projection…');
   for (const id of ['projection-image', 'slice-image']) $(id).hidden = true;
-  for (const id of ['mesh-download', 'slice-download', 'projection-download']) {
-    $(id).removeAttribute('href');
-    $(id).classList.add('disabled');
-    $(id).setAttribute('aria-disabled', 'true');
-  }
+  for (const id of ['mesh-download', 'slice-download', 'projection-download']) disableLink(id);
   $('render-button').disabled = true;
+  $('render-button').removeAttribute('aria-busy');
   $('slice-position').disabled = true;
   try {
     const meta = await api('/api/scene/' + scene, {method: 'POST'});
     if (epoch !== state.epoch) return;
     state.meta = meta;
-    $('scene-info').textContent = meta.shape.join(' × ') + ' voxels';
     $('mesh-info').textContent = meta.mesh_vertices.toLocaleString() + ' vertices';
     link('mesh-download', '/api/download/mesh/' + scene, scene + '-sax-nerf.glb');
     const loaded = await viewer.load(meta);
@@ -235,7 +254,7 @@ async function loadScene(scene) {
 }
 
 $('retry').addEventListener('click', () => loadScene(state.scene));
-$('mesh-download').addEventListener('click', () => setTimeout(refreshUsage, 3000));
+$('scene-select').addEventListener('change', event => loadScene(event.target.value));
 $('render-button').addEventListener('click', renderProjection);
 $('reset-view').addEventListener('click', () => viewer.reset());
 $('mesh-opacity').addEventListener('input', event => viewer.setOpacity(event.target.value));
@@ -271,13 +290,17 @@ window.addEventListener('unhandledrejection', event => state.errors.push(String(
 try {
   const catalog = await api('/api/scenes');
   state.hosted = Boolean(catalog.hosted);
-  if (state.hosted) {
-    $('local-badge').hidden = true;
-    $('usage-counts').hidden = false;
+  if (state.hosted) state.device = catalog.device_type === 'cuda' ? 'GPU' : 'CPU';
+  $('local-badge').hidden = state.hosted;
+  state.showUsage = Boolean(catalog.show_usage);
+  $('usage-counts').hidden = !state.showUsage;
+  if (state.showUsage) {
+    $('mesh-download').addEventListener('click', () => setTimeout(refreshUsage, 3000));
     refreshUsage();
     setInterval(refreshUsage, 30000);
   }
   for (const item of catalog.scenes) {
+    $('scene-select').add(new Option(item.name, item.id));
     const tile = document.createElement('button');
     tile.className = 'scene-tile';
     tile.dataset.scene = item.id;

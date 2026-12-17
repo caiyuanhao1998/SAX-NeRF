@@ -4,41 +4,46 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>SAX-NeRF · Local Demo</title>
+  <title>SAX-NeRF · CVPR 2024</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M10 7L30 33M30 7L10 33' stroke='%230d879e' stroke-width='4'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=9">
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js"}}</script>
-  <script type="module" src="/static/app.js?v=4"></script>
+  <script type="module" src="/static/app.js?v=11"></script>
 </head>
 <body>
   <main class="app">
     <header>
-      <div class="brand">
-        <svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M9 7L31 33M31 7L9 33" stroke="currentColor" stroke-width="2.3"/><ellipse cx="20" cy="20" rx="17" ry="7" transform="rotate(-30 20 20)" stroke="currentColor" opacity=".4"/><circle cx="20" cy="20" r="3.5" fill="currentColor"/></svg>
-        <div><h1>SAX-NeRF <span>· CVPR 2024</span></h1><p>Interactive X-ray &amp; CT exploration</p></div>
-      </div>
-      <div class="header-status">
-        <span class="local-badge" id="local-badge"><i></i> Local demo</span>
-        <div class="usage-counts" id="usage-counts" hidden aria-label="Successful uses" title="Successful user-requested X-ray renders and mesh exports; America/Los_Angeles. 30 days includes today and the preceding 29 dates.">
-          <span class="usage-chip"><span>Uses · 30 days</span><b id="usage-month">—</b></span>
-          <span class="usage-chip"><span>Today</span><b id="usage-today">—</b></span>
-        </div>
-      </div>
+      <h1>SAX-NeRF <span>· CVPR 2024</span></h1>
+      <label class="scene-picker">Scene <select id="scene-select"></select></label>
+      <span id="local-badge" hidden>Local demo</span>
+      <dl id="usage-counts" hidden aria-label="Successful uses" title="Successful manual X-ray renders and mesh downloads, counted in Los Angeles time. Last 30 days includes today.">
+        <div><dt>Last 30 days</dt><dd id="usage-month">—</dd></div>
+        <div><dt>Today</dt><dd id="usage-today">—</dd></div>
+      </dl>
     </header>
 
+    <nav class="badges" aria-label="Project resources">
+      <a href="https://github.com/caiyuanhao1998/SAX-NeRF" target="_blank" rel="noopener noreferrer" title="SAX-NeRF source code"><img src="/static/badges/github.svg" alt="GitHub Code" width="101" height="20"></a>
+      <a href="https://zhuanlan.zhihu.com/p/702702109" target="_blank" rel="noopener noreferrer" title="知乎中文解读"><img src="/static/badges/zhihu.svg" alt="知乎解读" width="83" height="20"></a>
+      <a href="https://arxiv.org/abs/2311.10959" target="_blank" rel="noopener noreferrer" title="SAX-NeRF on arXiv"><img src="/static/badges/arxiv.svg" alt="arXiv paper" width="78" height="20"></a>
+      <a href="https://openaccess.thecvf.com/content/CVPR2024/html/Cai_Structure-Aware_Sparse-View_X-ray_3D_Reconstruction_CVPR_2024_paper.html" target="_blank" rel="noopener noreferrer" title="CVPR 2024 paper"><span>CVPR</span><span class="cvpr">2024</span></a>
+      <a href="https://www.youtube.com/watch?v=oVVUaBY61eo" target="_blank" rel="noopener noreferrer" title="SAX-NeRF video"><span><svg viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="4" fill="white"/><path d="M8 4 14 7 8 10Z" fill="#555"/></svg>YouTube</span><span class="video">Video</span></a>
+      <a href="https://caiyuanhao1998.github.io/project/SAX-NeRF/" target="_blank" rel="noopener noreferrer" title="SAX-NeRF project page"><span>Project</span><span class="project">Page</span></a>
+      <a href="https://huggingface.co/CaiYuanhao/SAX-NeRF" target="_blank" rel="noopener noreferrer" title="SAX-NeRF models" aria-label="Hugging Face Model"><span class="hub-logo"><img src="/static/badges/huggingface.svg" alt=""></span><span class="hub">Model</span></a>
+      <a href="https://huggingface.co/datasets/CaiYuanhao/SAX-NeRF" target="_blank" rel="noopener noreferrer" title="SAX-NeRF dataset" aria-label="Hugging Face Data"><span class="hub-logo"><img src="/static/badges/huggingface.svg" alt=""></span><span class="hub">Data</span></a>
+    </nav>
+
     <section class="scene-selector" aria-label="Scene selection">
-      <span class="scene-label">Choose<br>a scene</span>
+      <span class="scene-label">Scenes</span>
       <div id="scene-gallery" class="scene-gallery" role="group" aria-label="Example scenes"></div>
     </section>
-    <div class="scene-summary"><div><b id="scene-name">Head</b><span id="scene-info">SAX-NeRF reconstruction</span></div><div id="status" role="status" aria-live="polite">Starting local viewer…</div></div>
 
-    <div class="views-scroll">
-      <section class="views" aria-label="Three linked views">
+    <section class="views" aria-label="Three linked views">
         <article class="card" id="mesh-card">
           <div class="card-heading"><h2>CT Mesh</h2><span>Interactive</span></div>
           <div class="viewport mesh-viewport" id="mesh-viewport">
             <canvas id="mesh-canvas" aria-label="Interactive reconstructed CT mesh"></canvas>
-            <div class="viewport-loading" id="mesh-loading"><span class="spinner"></span><span>Preparing mesh…</span></div>
+            <div class="viewport-loading" id="mesh-loading" role="status"><span class="spinner"></span><span>Preparing mesh…</span></div>
             <div class="view-angle" id="view-angle">35° / 15°</div>
             <button class="reset-view" id="reset-view" title="Reset camera" aria-label="Reset camera">↺</button>
           </div>
@@ -53,10 +58,13 @@
           <div class="card-heading"><h2>X-ray Projection</h2><span>Neural rendering</span></div>
           <div class="viewport image-viewport" id="projection-viewport">
             <img id="projection-image" alt="X-ray projection rendered by SAX-NeRF" hidden>
-            <div class="viewport-loading" id="projection-loading"><span class="spinner"></span><span>Preparing projection…</span></div>
+            <div class="viewport-loading" id="projection-loading">
+              <span id="projection-status" role="status">Preparing projection…</span>
+              <div id="projection-progress" role="progressbar" aria-labelledby="projection-status"><span class="progress-track"></span></div>
+            </div>
           </div>
           <div class="card-controls">
-            <div class="render-line"><button id="render-button" class="primary" disabled>Render X-ray projection</button><select id="resolution" aria-label="Projection resolution"><option>128</option><option selected>192</option><option>256</option><option>384</option><option>512</option></select></div>
+            <div class="render-line"><button id="render-button" class="primary" disabled><span>Render<span class="xray-label"> X-ray</span><span class="projection-label"> projection</span></span><span class="rendering">Rendering…</span></button><select id="resolution" aria-label="Projection resolution"><option>128</option><option selected>192</option><option>256</option><option>384</option><option>512</option></select></div>
             <div class="control-line projection-settings"><label class="exposure">Exposure <input id="exposure" type="range" min="0.2" max="3" step="0.05" value="1" aria-label="X-ray exposure"></label><label class="check"><input id="invert" type="checkbox"> Invert</label></div>
             <div class="card-foot"><span id="render-info">Rendered from the selected camera angle</span><a id="projection-download" class="text-link disabled" aria-disabled="true">Download .npy</a></div>
           </div>
@@ -66,18 +74,16 @@
           <div class="card-heading"><h2>CT Slice</h2><span>Linked to mesh</span></div>
           <div class="viewport image-viewport" id="slice-viewport">
             <img id="slice-image" alt="Slice of the SAX-NeRF reconstructed CT" hidden>
-            <div class="viewport-loading" id="slice-loading"><span class="spinner"></span><span>Preparing CT slice…</span></div>
+            <div class="viewport-loading" id="slice-loading" role="status"><span class="spinner"></span><span>Preparing CT slice…</span></div>
           </div>
           <div class="card-controls">
-            <div class="axis-controls" role="group" aria-label="CT slice plane"><button data-axis="2" aria-pressed="false">Z plane</button><button data-axis="1" class="selected" aria-pressed="true">Y plane</button><button data-axis="0" aria-pressed="false">X plane</button></div>
-            <label class="slice-position"><span>Slice position</span><output id="slice-caption">— / —</output><input id="slice-position" type="range" min="0" max="255" value="128" step="1" aria-label="CT slice position" disabled></label>
-            <div class="card-foot"><span class="slice-hint">Scroll over the image to step through slices.</span><a id="slice-download" class="text-link disabled" aria-disabled="true">Download PNG</a></div>
+            <div class="axis-controls" role="group" aria-label="CT slice plane"><button data-axis="2" aria-pressed="false">Z<span> plane</span></button><button data-axis="1" class="selected" aria-pressed="true">Y<span> plane</span></button><button data-axis="0" aria-pressed="false">X<span> plane</span></button></div>
+            <label class="slice-position"><span>Slice<span> position</span></span><output id="slice-caption">— / —</output><input id="slice-position" type="range" min="0" max="255" value="128" step="1" aria-label="CT slice position" disabled></label>
+            <div class="card-foot"><span class="slice-hint">Scroll over the image to change slices.</span><a id="slice-download" class="text-link disabled" aria-disabled="true">Download PNG</a></div>
           </div>
         </article>
-      </section>
-    </div>
+    </section>
     <div class="error" id="error" role="alert" hidden><span></span><button id="retry">Try again</button></div>
-    <footer>Three views of the same SAX-NeRF reconstruction.<span>Mesh and CT slice stay linked as you explore.</span></footer>
   </main>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""SAX-NeRF inference worker. Runs in the original PyTorch/CUDA environment.
+"""SAX-NeRF inference worker. Uses CUDA when available and falls back to CPU.
 
 The UI can use a different Python environment. Standard output is reserved for
 the JSON protocol; model imports and compiler messages go to standard error.
@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import pickle
 import sys
-import time
 import traceback
 
 
@@ -44,11 +43,10 @@ def main():
     from src.dataset.tigre import ConeGeometry
     from src.encoder import get_encoder
     from src.network import get_network
-    from src.render import render
+    from demo.inference import device_info, inference_device, project
     from src.utils.mesh import export_ct_mesh
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("SAX-NeRF rendering requires CUDA. Select a CUDA-enabled model environment.")
+    device = inference_device()
     torch.set_num_threads(2)
     for folder in ("scenes", "volumes", "meshes", "images", "projections"):
         (cache / folder).mkdir(parents=True, exist_ok=True)
@@ -57,7 +55,7 @@ def main():
 
     def fingerprint(scene, dataset, weights):
         digest = hashlib.sha256()
-        digest.update(b"sax-local-demo-native-ct-v1")
+        digest.update(f"sax-local-demo-native-ct-v1:{device.type}".encode())
         for path in (Path(dataset), Path(weights)):
             info = path.stat()
             digest.update(f"{path.resolve()}:{info.st_size}:{info.st_mtime_ns}".encode())
@@ -73,8 +71,8 @@ def main():
         net_options = dict(cfg["network"])
         network = get_network(net_options.pop("net_type"))
         encoder = get_encoder(**cfg["encoder"])
-        model = network(encoder, **net_options).cuda()
-        fine = network(encoder, **net_options).cuda() if cfg["render"]["n_fine"] > 0 else None
+        model = network(encoder, **net_options).to(device)
+        fine = network(encoder, **net_options).to(device) if cfg["render"]["n_fine"] > 0 else None
         checkpoint = torch.load(ctx["weights"], map_location="cpu")
         model.load_state_dict(checkpoint["network"])
         model.eval()
@@ -96,7 +94,8 @@ def main():
             return current
         current = None
         gc.collect()
-        torch.cuda.empty_cache()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
         cfg = load_config(str(REPO / "config/Lineformer" / (scene + "_50.yaml")))
         meta_file = cache / "scenes" / f"{scene}-{key}.json"
         if meta_file.is_file():
@@ -157,7 +156,7 @@ def main():
                     y = (indices // shape[2]) % shape[1]
                     z = indices % shape[2]
                     points = np.column_stack((axes[0][x], axes[1][y], axes[2][z]))
-                    values = field(torch.from_numpy(points).cuda()).reshape(-1).cpu().numpy()
+                    values = field(torch.from_numpy(points).to(device)).reshape(-1).cpu().numpy()
                     if not np.isfinite(values).all():
                         raise ValueError("The reconstructed CT contains nonfinite values")
                     flat[start:start + len(values)] = values
@@ -228,48 +227,10 @@ def main():
             compute_ms = json.loads(sidecar.read_text())["compute_ms"]
             cached = True
         else:
-            theta, phi = math.radians(azimuth), math.radians(elevation)
-            # Match the browser's display-space camera, including image roll.
-            # The radiodensity network and scanner retain native XYZ coordinates.
-            inverse = np.asarray(ctx["meta"]["display_rotation"]).T
-            eye_world = np.array([math.cos(phi) * math.cos(theta), math.sin(phi), -math.cos(phi) * math.sin(theta)])
-            right_world = np.array([-math.sin(theta), 0., -math.cos(theta)])
-            up_world = np.cross(right_world, -eye_world)
-            eye_direction, right, up = (inverse @ v for v in (eye_world, right_world, up_world))
-            forward = -eye_direction
-            geo = ctx["geo"]
-            rows, columns = torch.meshgrid(torch.arange(resolution, device="cuda"),
-                                            torch.arange(resolution, device="cuda"), indexing="ij")
-            u = (columns + .5 - resolution / 2) * float(geo.sDetector[0]) / resolution
-            v = (resolution / 2 - rows - .5) * float(geo.sDetector[1]) / resolution
-            direction = (torch.tensor(forward, dtype=torch.float32, device="cuda")
-                         + (u / geo.DSD)[..., None] * torch.tensor(right, dtype=torch.float32, device="cuda")
-                         + (v / geo.DSD)[..., None] * torch.tensor(up, dtype=torch.float32, device="cuda"))
-            direction = torch.nn.functional.normalize(direction.reshape(-1, 3), dim=-1)
-            origins = torch.tensor(eye_direction * geo.DSO, dtype=torch.float32, device="cuda").expand_as(direction)
-            half = torch.tensor(geo.sVoxel / 2, dtype=torch.float32, device="cuda")
-            safe = torch.where(direction.abs() < 1e-8, torch.full_like(direction, 1e-8), direction)
-            first, second = (-half - origins) / safe, (half - origins) / safe
-            near = torch.minimum(first, second).max(dim=-1).values.clamp_min(0)
-            far = torch.maximum(first, second).min(dim=-1).values
-            hits = far > near
-            rays = torch.cat((origins[hits], direction[hits], near[hits, None], far[hits, None]), dim=-1)
-            result = torch.zeros(resolution * resolution, dtype=torch.float32, device="cuda")
-            options = dict(ctx["cfg"]["render"])
-            options.update(perturb=False, raw_noise_std=0.)
-            values = []
-            torch.cuda.synchronize()
-            started = time.perf_counter()
-            with torch.no_grad():
-                for start in range(0, len(rays), 1024):
-                    values.append(render(rays[start:start + 1024], ctx["model"], ctx["fine"], **options)["acc"])
-            if values:
-                result[hits] = torch.cat(values)
-            torch.cuda.synchronize()
-            compute_ms = (time.perf_counter() - started) * 1000
-            image = result.reshape(resolution, resolution).cpu().numpy()
-            if not np.isfinite(image).all():
-                raise ValueError("The rendered projection contains nonfinite values")
+            image, compute_ms = project(
+                ctx["model"], ctx["fine"], ctx["cfg"]["render"],
+                ctx["geo"], ctx["meta"]["display_rotation"], azimuth, elevation, resolution,
+            )
             np.save(cache / raw_path, image)
             sidecar.write_text(json.dumps(dict(compute_ms=compute_ms)))
             cached = False
@@ -285,8 +246,7 @@ def main():
                     azimuth=azimuth, elevation=elevation, compute_ms=compute_ms, cached=cached,
                     backend="SAX-NeRF neural ray rendering")
 
-    respond(dict(ok=True, ready=True, torch=torch.__version__, cuda=torch.version.cuda,
-                 device=torch.cuda.get_device_name(0)))
+    respond(dict(ok=True, ready=True, **device_info(device)))
     for line in sys.stdin:
         try:
             request = json.loads(line)
