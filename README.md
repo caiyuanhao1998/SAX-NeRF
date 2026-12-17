@@ -3,14 +3,16 @@
 <div align="center">
 <p align="center"> <img src="fig/logo.png" width="100px"> </p>
 
-[![CVPR 2024](https://img.shields.io/badge/CVPR-2024-6295C5)](https://openaccess.thecvf.com/content/CVPR2024/html/Cai_Structure-Aware_Sparse-View_X-ray_3D_Reconstruction_CVPR_2024_paper.html)
-[![arXiv](https://img.shields.io/badge/arXiv-2311.10959-b31b1b)](https://arxiv.org/abs/2311.10959)
-[![Video](https://img.shields.io/badge/YouTube-Video-ff0000?logo=youtube)](https://www.youtube.com/watch?v=oVVUaBY61eo)
-[![知乎](https://img.shields.io/badge/知乎-中文解读-0084ff?logo=zhihu&logoColor=white)](https://zhuanlan.zhihu.com/p/702702109)
-[![Project Page](https://img.shields.io/badge/Project-page-2EA44F)](https://caiyuanhao1998.github.io/project/SAX-NeRF/)
-[![HF Demo](https://img.shields.io/badge/HF-Demo-yellow?logo=huggingface)](https://huggingface.co/spaces/CaiYuanhao/SAX-NeRF)
-[![HF Dataset](https://img.shields.io/badge/HF-Dataset-yellow?logo=huggingface)](https://huggingface.co/datasets/CaiYuanhao/SAX-NeRF)
-[![HF Model](https://img.shields.io/badge/HF-Model-yellow?logo=huggingface)](https://huggingface.co/CaiYuanhao/SAX-NeRF)
+<p align="center">
+<a href="https://openaccess.thecvf.com/content/CVPR2024/html/Cai_Structure-Aware_Sparse-View_X-ray_3D_Reconstruction_CVPR_2024_paper.html"><img src="https://img.shields.io/badge/CVPR-2024-6295C5" alt="CVPR 2024" width="8.47%"></a>
+<a href="https://arxiv.org/abs/2311.10959"><img src="https://img.shields.io/badge/arXiv-2311.10959-b31b1b" alt="arXiv" width="12.92%"></a>
+<a href="https://www.youtube.com/watch?v=oVVUaBY61eo"><img src="https://img.shields.io/badge/YouTube-Video-ff0000?logo=youtube" alt="Video" width="12.81%"></a>
+<a href="https://zhuanlan.zhihu.com/p/702702109"><img src="https://img.shields.io/badge/知乎-中文解读-0084ff?logo=zhihu&amp;logoColor=white" alt="知乎" width="11.7%"></a>
+<a href="https://caiyuanhao1998.github.io/project/SAX-NeRF/"><img src="https://img.shields.io/badge/Project-page-2EA44F" alt="Project Page" width="9.58%"></a>
+<a href="https://huggingface.co/spaces/CaiYuanhao/SAX-NeRF"><img src="https://img.shields.io/badge/HF-Demo-yellow?logo=huggingface" alt="HF Demo" width="9.47%"></a>
+<a href="https://huggingface.co/datasets/CaiYuanhao/SAX-NeRF"><img src="https://img.shields.io/badge/HF-Dataset-yellow?logo=huggingface" alt="HF Dataset" width="10.58%"></a>
+<a href="https://huggingface.co/CaiYuanhao/SAX-NeRF"><img src="https://img.shields.io/badge/HF-Model-yellow?logo=huggingface" alt="HF Model" width="9.47%"></a>
+</p>
 
 
 &nbsp;
